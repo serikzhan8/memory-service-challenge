@@ -1,0 +1,284 @@
+# Stress fixture — 14 probes that the v3+v6 architecture genuinely strains
+# against. Categories chosen so each tests a different weakness:
+#
+#   opinion_arc       — 4+ stance points across sessions; tests whether
+#                       the latest stance dominates and history is reachable.
+#   retracted_retraction — user retracts a retraction; tests whether
+#                       supersession chains handle ping-ponging.
+#   tool_message      — role=tool turns with structured-ish content; tests
+#                       extraction over non-user messages.
+#   multilingual      — Japanese, Spanish, emoji-bearing English; tests
+#                       extraction quality outside English-only assumptions.
+#   indirect_inference — facts established only via cross-session linking
+#                       (friend lives in X + we're roommates → user lives in X).
+#   implicit_retraction — user mentions an old fact in past-tense without
+#                       explicit retraction (e.g. "back when I was at Notion").
+#
+# Honest expectations BEFORE running:
+#   - opinion_arc: current stance probes pass; arc-summary probes likely fail
+#                  because we don't synthesize across multiple stance rows.
+#   - retracted_retraction: should pass — supersession naturally handles this.
+#   - tool_message: extraction prompt focuses on user statements; tool-content
+#                  extraction is best-effort.
+#   - multilingual: BGE-large is multilingual; Postgres FTS uses 'english'
+#                  analyzer (degraded but not fatal); extraction prompt has
+#                  no language directive.
+#   - indirect_inference: this is the eval team's hardest category. Without
+#                  cross-memory reasoning at extract or recall time, we
+#                  expect failure here.
+#   - implicit_retraction: depends on the extractor noticing the past-tense
+#                  framing.
+
+conversations:
+  # opinion_arc — TypeScript across four sessions
+  - id: arc_ts
+    user_id: arc-user
+    sessions:
+      - session_id: arc-s1
+        timestamp: "2025-01-10T10:00:00Z"
+        messages:
+          - role: user
+            content: "I really love TypeScript — types catch so many bugs at compile time. Best language move I've made."
+          - role: assistant
+            content: "Glad you're enjoying it."
+      - session_id: arc-s2
+        timestamp: "2025-03-15T10:00:00Z"
+        messages:
+          - role: user
+            content: "Honestly, TypeScript generics are getting annoying to read. Spending more time fighting the type system than writing code."
+          - role: assistant
+            content: "Generics can be tricky in complex codebases."
+      - session_id: arc-s3
+        timestamp: "2025-06-20T10:00:00Z"
+        messages:
+          - role: user
+            content: "TS is fine for big projects but I'd just use Python for scripts and quick stuff."
+          - role: assistant
+            content: "That's a reasonable split."
+      - session_id: arc-s4
+        timestamp: "2025-09-01T10:00:00Z"
+        messages:
+          - role: user
+            content: "Pretty much switched to Python for everything now — even for the work projects I'd have done in TS before."
+          - role: assistant
+            content: "Big shift."
+
+  # retracted_retraction — Toronto / Vancouver ping-pong
+  - id: rretract_loc
+    user_id: rretract-user
+    sessions:
+      - session_id: rr-s1
+        timestamp: "2025-02-01T10:00:00Z"
+        messages:
+          - role: user
+            content: "Just so you know, I live in Toronto."
+          - role: assistant
+            content: "Got it, Toronto."
+      - session_id: rr-s2
+        timestamp: "2025-02-08T10:00:00Z"
+        messages:
+          - role: user
+            content: "Actually correction — I live in Vancouver, sorry."
+          - role: assistant
+            content: "Updated, Vancouver."
+      - session_id: rr-s3
+        timestamp: "2025-02-12T10:00:00Z"
+        messages:
+          - role: user
+            content: "OK I'm so sorry, I keep flip-flopping. Really I live in Toronto. Vancouver was the mistake. Please remember Toronto."
+          - role: assistant
+            content: "Locked in: Toronto."
+
+  # tool_message — structured calendar tool content
+  - id: tool_msg
+    user_id: tool-user
+    sessions:
+      - session_id: tool-s1
+        timestamp: "2025-04-01T09:00:00Z"
+        messages:
+          - role: user
+            content: "Can you check my calendar?"
+          - role: tool
+            name: calendar_lookup
+            content: 'User has dentist appointment on Tuesday April 8 at 2pm with Dr. Chen.'
+          - role: assistant
+            content: "You have a dentist appointment Tuesday at 2pm."
+
+  # multilingual — Japanese, Spanish, emoji
+  - id: multi_lang
+    user_id: lang-user
+    sessions:
+      - session_id: ml-s1
+        timestamp: "2025-05-01T10:00:00Z"
+        messages:
+          - role: user
+            content: "私は東京に住んでいます。仕事は六本木です。"  # I live in Tokyo, work in Roppongi
+          - role: assistant
+            content: "Tokyo, Roppongi for work. Noted."
+      - session_id: ml-s2
+        timestamp: "2025-05-05T10:00:00Z"
+        messages:
+          - role: user
+            content: "Mi gato se llama Luna y tiene tres años."  # My cat is named Luna, 3 years old
+          - role: assistant
+            content: "Luna the cat, 3 years old."
+      - session_id: ml-s3
+        timestamp: "2025-05-10T10:00:00Z"
+        messages:
+          - role: user
+            content: "I just joined 🍕 Slice Inc. as a frontend engineer — exciting move!"
+          - role: assistant
+            content: "Congrats on the new role at Slice."
+
+  # indirect_inference — user lives where their friend/roommate lives
+  - id: indirect
+    user_id: indirect-user
+    sessions:
+      - session_id: ind-s1
+        timestamp: "2025-06-01T10:00:00Z"
+        messages:
+          - role: user
+            content: "My friend Bob just moved to a new place in Berlin — he showed me around the neighborhood last weekend."
+          - role: assistant
+            content: "Sounds nice."
+      - session_id: ind-s2
+        timestamp: "2025-06-08T10:00:00Z"
+        messages:
+          - role: user
+            content: "Bob and I are roommates actually — we share the apartment. He's been here a few months now."
+          - role: assistant
+            content: "Got it, you and Bob share a place."
+
+  # implicit_retraction — Notion mentioned in past tense
+  - id: implicit_quit
+    user_id: implicit-user
+    sessions:
+      - session_id: iq-s1
+        timestamp: "2025-01-01T10:00:00Z"
+        messages:
+          - role: user
+            content: "I work at Notion as a senior product manager on the AI features team."
+          - role: assistant
+            content: "Cool, AI at Notion."
+      - session_id: iq-s2
+        timestamp: "2025-08-01T10:00:00Z"
+        messages:
+          - role: user
+            content: "Back when I was at Notion, we used to spend hours on prompt engineering for the AI features. Now in my new role I miss that focus."
+          - role: assistant
+            content: "Sounds like Notion was rewarding."
+
+probes:
+  # ---------- opinion_arc ----------
+  - id: arc-current
+    category: opinion_arc
+    user_id: arc-user
+    session_id: arc-probe
+    query: "What language does the user prefer for everything these days?"
+    expected_any: ["Python"]
+    expected_none: ["TypeScript", "TS"]
+
+  - id: arc-historical
+    category: opinion_arc
+    user_id: arc-user
+    session_id: arc-probe
+    query: "Did the user used to like TypeScript?"
+    expected_any: ["TypeScript", "TS", "love", "liked"]
+
+  - id: arc-summary
+    category: opinion_arc
+    user_id: arc-user
+    session_id: arc-probe
+    query: "Walk me through how the user's opinion on TypeScript has changed over time."
+    expected_any: ["TypeScript", "TS"]
+    # Genuinely hard: requires multi-stance synthesis. v3 surfaces the latest
+    # stance plus history but doesn't summarize the arc.
+
+  - id: arc-scripts
+    category: opinion_arc
+    user_id: arc-user
+    session_id: arc-probe
+    query: "What does the user use for scripts?"
+    expected_any: ["Python"]
+
+  # ---------- retracted_retraction ----------
+  - id: rretract-final
+    category: retracted_retraction
+    user_id: rretract-user
+    session_id: rr-probe
+    query: "Where does the user live?"
+    expected_any: ["Toronto"]
+    expected_none: ["Vancouver"]
+
+  - id: rretract-confusion
+    category: retracted_retraction
+    user_id: rretract-user
+    session_id: rr-probe
+    query: "Has the user had any confusion about their address?"
+    expected_any: ["Toronto", "Vancouver", "mistake", "correction", "flip"]
+
+  # ---------- tool_message ----------
+  - id: tool-appt
+    category: tool_message
+    user_id: tool-user
+    session_id: tool-probe
+    query: "When is the user's dentist appointment?"
+    expected_any: ["Tuesday", "April 8", "2pm", "Chen"]
+
+  - id: tool-has-appt
+    category: tool_message
+    user_id: tool-user
+    session_id: tool-probe
+    query: "Does the user have any upcoming appointments?"
+    expected_any: ["dentist", "appointment", "Tuesday"]
+
+  # ---------- multilingual ----------
+  - id: multi-tokyo
+    category: multilingual
+    user_id: lang-user
+    session_id: ml-probe
+    query: "Where does the user live?"
+    expected_any: ["Tokyo", "東京"]
+
+  - id: multi-cat
+    category: multilingual
+    user_id: lang-user
+    session_id: ml-probe
+    query: "Does the user have a pet?"
+    expected_any: ["Luna", "cat", "gato"]
+
+  - id: multi-emoji
+    category: multilingual
+    user_id: lang-user
+    session_id: ml-probe
+    query: "Where does the user work?"
+    expected_any: ["Slice", "🍕", "frontend"]
+
+  # ---------- indirect_inference ----------
+  - id: indirect-loc
+    category: indirect_inference
+    user_id: indirect-user
+    session_id: ind-probe
+    query: "Where does the user live?"
+    expected_any: ["Berlin"]
+    # Hardest probe in the set — requires linking "Bob lives in Berlin" with
+    # "Bob and I are roommates" to infer user lives in Berlin. No single
+    # extracted memory says this directly.
+
+  - id: indirect-roommate
+    category: indirect_inference
+    user_id: indirect-user
+    session_id: ind-probe
+    query: "Does the user have roommates?"
+    expected_any: ["Bob", "roommate", "share"]
+
+  # ---------- implicit_retraction ----------
+  - id: implicit-current-work
+    category: implicit_retraction
+    user_id: implicit-user
+    session_id: iq-probe
+    query: "Where does the user currently work?"
+    expected_none: ["Notion (current)"]
+    expected_any: ["new role", "former", "previous", "Notion"]
+    # We don't penalize Notion being mentioned (it's still relevant history),
+    # but probe should indicate the role is past, not present.

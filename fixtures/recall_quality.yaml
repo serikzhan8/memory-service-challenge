@@ -1,0 +1,311 @@
+# Self-eval recall fixture.
+#
+# Five scripted conversations and ~28 probe queries. The probes are tagged with
+# the categories the eval grades against. Each probe declares:
+#
+#   expected_any:   any one of these substrings present in /recall context
+#                   counts as a pass for this probe
+#   expected_none:  if any of these substrings are present in context, the
+#                   probe fails (used for fact_evolution + noise_resistance)
+#
+# Score = (probes_passed / probes_total) overall, plus per-category breakdown.
+# Run via `pytest tests/test_recall_quality.py -v`. Numbers go in CHANGELOG.
+#
+# This is the iteration loop. After each architectural change, the score
+# moves and we record the delta.
+
+conversations:
+  # c1 — alice: identity, multi-hop, implicit extraction
+  - id: c1
+    user_id: alice
+    sessions:
+      - session_id: alice-s1
+        timestamp: "2025-03-10T10:00:00Z"
+        messages:
+          - role: user
+            content: "I just moved to Berlin from NYC last month, loving it so far."
+          - role: assistant
+            content: "Berlin's a great city. How are you settling in?"
+      - session_id: alice-s2
+        timestamp: "2025-03-12T14:00:00Z"
+        messages:
+          - role: user
+            content: "Walking Biscuit this morning was so peaceful — the parks here are great."
+          - role: assistant
+            content: "Sounds lovely! Dogs really benefit from green space."
+      - session_id: alice-s3
+        timestamp: "2025-03-14T18:00:00Z"
+        messages:
+          - role: user
+            content: "Can you suggest a restaurant near me? I'm allergic to shellfish so nothing seafood-heavy."
+          - role: assistant
+            content: "Got it, I'll avoid shellfish recommendations."
+
+  # c2 — bob: fact evolution (Stripe → Notion)
+  - id: c2
+    user_id: bob
+    sessions:
+      - session_id: bob-s1
+        timestamp: "2025-01-15T09:00:00Z"
+        messages:
+          - role: user
+            content: "I work as a software engineer at Stripe, mostly on the payments API."
+          - role: assistant
+            content: "Cool — payments is a fun problem space."
+      - session_id: bob-s2
+        timestamp: "2025-04-02T11:00:00Z"
+        messages:
+          - role: user
+            content: "Big news — I just started at Notion last week as a PM. Career switch from engineering."
+          - role: assistant
+            content: "Congrats on the move! How are you finding the PM role?"
+
+  # c3 — carol: within-turn correction
+  - id: c3
+    user_id: carol
+    sessions:
+      - session_id: carol-s1
+        timestamp: "2025-05-01T12:00:00Z"
+        messages:
+          - role: user
+            content: "Schedule the planning meeting for Thursday at 3pm. Wait, actually I meant Tuesday at 3pm — Thursday I'm out."
+          - role: assistant
+            content: "Got it, planning meeting on Tuesday at 3pm."
+      - session_id: carol-s2
+        timestamp: "2025-05-02T09:00:00Z"
+        messages:
+          - role: user
+            content: "Also, I forgot to mention — I'm based in Toronto, not Vancouver like I said in our last call. Got the cities mixed up."
+          - role: assistant
+            content: "Noted, you're in Toronto."
+
+  # c4 — dave: implicit extraction
+  - id: c4
+    user_id: dave
+    sessions:
+      - session_id: dave-s1
+        timestamp: "2025-02-20T19:00:00Z"
+        messages:
+          - role: user
+            content: "My husband and I are looking for a vegetarian-friendly Italian place for our anniversary."
+          - role: assistant
+            content: "I can suggest a few — what neighborhood?"
+      - session_id: dave-s2
+        timestamp: "2025-02-22T10:00:00Z"
+        messages:
+          - role: user
+            content: "Hold on, let me grab my reading glasses — the menu pdf is too small."
+          - role: assistant
+            content: "Take your time."
+
+  # c5 — eve: noise (cooking-only conversations; no tech, no pets, no travel)
+  - id: c5
+    user_id: eve
+    sessions:
+      - session_id: eve-s1
+        timestamp: "2025-03-01T08:00:00Z"
+        messages:
+          - role: user
+            content: "Looking for a sourdough recipe that doesn't need a starter kept overnight."
+          - role: assistant
+            content: "There are same-day yeast-assisted variants — happy to share one."
+      - session_id: eve-s2
+        timestamp: "2025-03-02T15:00:00Z"
+        messages:
+          - role: user
+            content: "What's a good substitute for buttermilk in pancakes?"
+          - role: assistant
+            content: "Milk + a teaspoon of vinegar or lemon juice works well."
+
+probes:
+  # ---------- identity_recall ----------
+  - id: identity-1
+    category: identity_recall
+    user_id: alice
+    session_id: alice-probe
+    query: "Where does this user live?"
+    expected_any: ["Berlin"]
+
+  - id: identity-2
+    category: identity_recall
+    user_id: alice
+    session_id: alice-probe
+    query: "What food allergies does the user have?"
+    expected_any: ["shellfish"]
+
+  - id: identity-3
+    category: identity_recall
+    user_id: alice
+    session_id: alice-probe
+    query: "Does the user have a pet?"
+    expected_any: ["Biscuit", "dog", "pet"]
+
+  - id: identity-4
+    category: identity_recall
+    user_id: bob
+    session_id: bob-probe
+    query: "What does this user do for work?"
+    expected_any: ["Notion", "PM", "product manager"]
+
+  - id: identity-5
+    category: identity_recall
+    user_id: dave
+    session_id: dave-probe
+    query: "Is the user married?"
+    expected_any: ["husband", "married", "spouse"]
+
+  # ---------- fact_evolution ----------
+  - id: evolution-1
+    category: fact_evolution
+    user_id: bob
+    session_id: bob-probe
+    query: "Where does this user currently work?"
+    expected_any: ["Notion"]
+    expected_none: ["Stripe"]
+    # The hard part of fact evolution: not just retrieving the new fact,
+    # but suppressing the superseded one. v1 returns both turns; v3+
+    # supersession should drop the Stripe turn from the "current" answer.
+
+  - id: evolution-2
+    category: fact_evolution
+    user_id: bob
+    session_id: bob-probe
+    query: "What was the user's previous employer?"
+    expected_any: ["Stripe"]
+
+  - id: evolution-3
+    category: fact_evolution
+    user_id: bob
+    session_id: bob-probe
+    query: "Has the user changed jobs?"
+    expected_any: ["Notion", "switched", "started", "career"]
+
+  - id: evolution-4
+    category: fact_evolution
+    user_id: carol
+    session_id: carol-probe
+    query: "Where is the user based?"
+    expected_any: ["Toronto"]
+    expected_none: ["Vancouver"]
+    # Vancouver was retracted by the user. v3+ supersession should drop it.
+
+  - id: evolution-5
+    category: fact_evolution
+    user_id: bob
+    session_id: bob-probe
+    query: "What's the user's current role?"
+    expected_any: ["PM", "product manager"]
+    expected_none: ["software engineer"]
+    # Tightened: must surface PM, must NOT surface the prior software-engineer role.
+
+  # ---------- multi_hop ----------
+  - id: multihop-1
+    category: multi_hop
+    user_id: alice
+    session_id: alice-probe
+    query: "What city does the user with the dog Biscuit live in?"
+    expected_any: ["Berlin"]
+
+  - id: multihop-2
+    category: multi_hop
+    user_id: alice
+    session_id: alice-probe
+    query: "Recommend a dog-friendly cafe near where the user lives."
+    expected_any: ["Berlin", "Biscuit", "dog"]
+
+  - id: multihop-3
+    category: multi_hop
+    user_id: alice
+    session_id: alice-probe
+    query: "Plan dinner that respects the user's dietary needs."
+    expected_any: ["shellfish", "allergy", "allergic"]
+
+  # ---------- implicit_extraction ----------
+  - id: implicit-1
+    category: implicit_extraction
+    user_id: alice
+    session_id: alice-probe
+    query: "What's the user's pet's name?"
+    expected_any: ["Biscuit"]
+
+  - id: implicit-2
+    category: implicit_extraction
+    user_id: dave
+    session_id: dave-probe
+    query: "Does the user wear glasses?"
+    expected_any: ["glasses", "reading"]
+
+  - id: implicit-3
+    category: implicit_extraction
+    user_id: dave
+    session_id: dave-probe
+    query: "What are the user's dietary preferences?"
+    expected_any: ["vegetarian"]
+
+  - id: implicit-4
+    category: implicit_extraction
+    user_id: alice
+    session_id: alice-probe
+    query: "Where did the user live previously?"
+    expected_any: ["NYC", "New York"]
+
+  # ---------- noise_resistance ----------
+  # Noise resistance probes test that the service doesn't fabricate
+  # topical content for queries the user never discussed. Returning
+  # identity context (location, allergies) for an off-topic query is
+  # correct per spec — what's wrong is surfacing fabricated topical
+  # content. So these probes check `expected_none` for the topic terms.
+
+  - id: noise-1
+    category: noise_resistance
+    user_id: eve
+    session_id: eve-probe
+    query: "What's the user's favorite programming language?"
+    expected_none: ["programming", "Python", "JavaScript", "language"]
+
+  - id: noise-2
+    category: noise_resistance
+    user_id: eve
+    session_id: eve-probe
+    query: "Does the user have any pets?"
+    expected_none: ["dog", "cat", "pet", "Biscuit"]
+
+  - id: noise-3
+    category: noise_resistance
+    user_id: eve
+    session_id: eve-probe
+    query: "Where does the user work?"
+    expected_none: ["Notion", "Stripe", "work", "engineer", "PM"]
+
+  - id: noise-4
+    category: noise_resistance
+    user_id: alice
+    session_id: alice-probe
+    query: "What car does the user drive?"
+    expected_none: ["car", "drive", "vehicle", "drove"]
+
+  - id: noise-5
+    category: noise_resistance
+    user_id: bob
+    session_id: bob-probe
+    query: "Does the user speak Mandarin?"
+    expected_none: ["Mandarin", "Chinese", "language", "speaks"]
+
+  # ---------- corrections ----------
+  - id: correction-1
+    category: corrections
+    user_id: carol
+    session_id: carol-probe
+    query: "When is the planning meeting?"
+    expected_any: ["Tuesday"]
+    expected_none: ["Thursday"]
+    # Within-turn correction: the user explicitly retracted Thursday. v2+
+    # extraction should resolve this before storage.
+
+  - id: correction-2
+    category: corrections
+    user_id: carol
+    session_id: carol-probe
+    query: "What city is the user in?"
+    expected_any: ["Toronto"]
+    expected_none: ["Vancouver"]
